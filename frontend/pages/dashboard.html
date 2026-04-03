@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bảng điều khiển – QLTV</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+  <div class="main-content">
+    <div class="topbar" id="topbar"></div>
+
+    <div class="page-content" id="pageContent">
+      <div style="text-align:center;padding:80px 24px;">
+        <div class="spinner"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/cart.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', async () => {
+  const user = auth.getUser();
+  if (!user) return;
+
+  cartManager.init();
+
+  // User role → redirect to books page (no admin panel needed)
+  if (user.role !== 'admin') {
+    window.location.replace('books.html');
+    return;
+  }
+
+  // ── ADMIN DASHBOARD ─────────────────────────────────────────
+  renderTopbar('Bảng điều khiển', 'Tổng quan hệ thống thư viện');
+
+  document.getElementById('pageContent').innerHTML = `
+    <!-- Header -->
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Xin chào, Admin 👋</h1>
+        <p class="page-subtitle">Tổng quan hệ thống thư viện hôm nay.</p>
+      </div>
+      <a href="addBook.html" class="btn-primary-custom">
+        <i class="bi bi-plus-lg"></i> Thêm Sách Mới
+      </a>
+    </div>
+
+    <!-- Stats -->
+    <div class="grid-4" style="margin-bottom:28px;">
+      <div class="stat-card">
+        <div class="stat-icon blue"><i class="bi bi-journal-text"></i></div>
+        <div><div class="stat-value" id="statTotalBooks">–</div><div class="stat-label">Tổng đầu sách</div></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon green"><i class="bi bi-journal-check"></i></div>
+        <div><div class="stat-value" id="statAvailable">–</div><div class="stat-label">Sách có sẵn</div></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon yellow"><i class="bi bi-clock-history"></i></div>
+        <div><div class="stat-value" id="statBorrowed">–</div><div class="stat-label">Đang cho mượn</div></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon red"><i class="bi bi-book-fill"></i></div>
+        <div><div class="stat-value" id="statNew">–</div><div class="stat-label">Sách mới (có phí)</div></div>
+      </div>
+    </div>
+
+    <!-- Recent borrows + Quick actions -->
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-header-custom">
+          <h6><i class="bi bi-clock-history" style="color:var(--primary);margin-right:6px;"></i>Mượn sách gần đây</h6>
+          <a href="borrow.html" style="font-size:13px;color:var(--primary);font-weight:600;">Xem tất cả</a>
+        </div>
+        <div id="recentActivity">
+          <div style="padding:32px;text-align:center;"><div class="spinner"></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header-custom">
+          <h6><i class="bi bi-lightning-charge" style="color:var(--warning);margin-right:6px;"></i>Thao tác nhanh</h6>
+        </div>
+        <div class="card-body" style="display:flex;flex-direction:column;gap:10px;">
+          <a href="addBook.html" class="btn-success-custom" style="justify-content:center;">
+            <i class="bi bi-plus-circle"></i> Thêm Sách Mới
+          </a>
+          <a href="books.html" class="btn-primary-custom" style="justify-content:center;">
+            <i class="bi bi-journal-text"></i> Quản lý Kho Sách
+          </a>
+          <a href="borrow.html" class="btn-outline-custom" style="justify-content:center;">
+            <i class="bi bi-clock-history"></i> Lịch sử Mượn Trả
+          </a>
+          <a href="profile.html" class="btn-outline-custom" style="justify-content:center;">
+            <i class="bi bi-person-circle"></i> Hồ sơ quản trị viên
+          </a>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Load stats
+  try {
+    const booksRes = await api.request('/books');
+    const books    = booksRes.data || [];
+    document.getElementById('statTotalBooks').textContent = books.length;
+    document.getElementById('statAvailable').textContent  = books.reduce((s, b) => s + b.available, 0);
+    document.getElementById('statBorrowed').textContent   = books.reduce((s, b) => s + (b.quantity - b.available), 0);
+    document.getElementById('statNew').textContent        = books.filter(b => b.is_new).length;
+  } catch(e) { toast.error('Không thể tải thống kê sách.'); }
+
+  // Load recent activity
+  try {
+    const histRes = await api.request('/borrow/history');
+    const records  = histRes.data || [];
+    const actEl    = document.getElementById('recentActivity');
+
+    if (records.length === 0) {
+      actEl.innerHTML = `<div class="empty-state" style="padding:28px;"><i class="bi bi-clock"></i><p>Chưa có mượn sách nào.</p></div>`;
+    } else {
+      const statusMap = {
+        borrowed:       ['Đang mượn',       'badge-warning'],
+        pending_return: ['Chờ duyệt trả',   'badge-primary'],
+        returned:       ['Đã trả',          'badge-success'],
+        force_returned: ['Bị thu hồi',      'badge-danger'],
+        pending:        ['Chờ thanh toán',  'badge-info'],
+        cancelled:      ['Đã hủy',          'badge-danger'],
+      };
+      actEl.innerHTML = records.slice(0, 6).map(r => {
+        const [label, cls] = statusMap[r.status] || [r.status, 'badge-gray'];
+        const title = r.bookId ? (r.bookId.title || 'Sách đã xóa') : 'Sách đã xóa';
+        const date  = r.borrowDate ? new Date(r.borrowDate).toLocaleDateString('vi-VN') : '–';
+        return `
+          <div style="display:flex;align-items:center;gap:12px;padding:11px 20px;border-bottom:1px solid var(--gray-100);">
+            <div style="width:34px;height:34px;border-radius:8px;background:var(--primary-light);display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;">📖</div>
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:13.5px;font-weight:600;color:var(--gray-800);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${title}</div>
+              <div style="font-size:12px;color:var(--gray-500);">${date}</div>
+            </div>
+            <span class="badge-custom ${cls}">${label}</span>
+          </div>`;
+      }).join('');
+    }
+  } catch(e) {}
+});
+</script>
+</body>
+</html>

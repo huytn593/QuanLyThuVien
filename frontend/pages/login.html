@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Đăng nhập – QLTV</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="../css/style.css">
+  <style>
+    .pwd-wrap { position: relative; }
+    .pwd-wrap .form-control { padding-right: 42px; }
+    .pwd-toggle {
+      position: absolute; right: 12px; top: 50%;
+      transform: translateY(-50%);
+      background: none; border: none;
+      color: var(--gray-400); cursor: pointer;
+      font-size: 17px; padding: 0; line-height: 1;
+    }
+    .pwd-toggle:hover { color: var(--gray-600); }
+  </style>
+</head>
+<body>
+<div class="auth-page">
+  <!-- Left illustration -->
+  <div class="auth-illustration">
+    <div class="ill-icon">📚</div>
+    <h2>Hệ thống Quản lý Thư viện QLTV</h2>
+    <p>Khám phá hàng nghìn đầu sách, mượn sách tiện lợi và quản lý thư viện chuyên nghiệp.</p>
+    <div style="margin-top:40px;display:flex;gap:28px;opacity:.65;font-size:13px;">
+      <div style="text-align:center;"><div style="font-size:26px;font-weight:800;">500+</div>Đầu sách</div>
+      <div style="text-align:center;"><div style="font-size:26px;font-weight:800;">100+</div>Thành viên</div>
+      <div style="text-align:center;"><div style="font-size:26px;font-weight:800;">24/7</div>Hỗ trợ</div>
+    </div>
+  </div>
+
+  <!-- Right form -->
+  <div class="auth-form-panel">
+    <div class="auth-form-inner">
+      <div class="brand" style="margin-bottom:32px;">
+        <div class="brand-logo"><i class="bi bi-book-half"></i></div>
+        <span class="brand-name">QLTV</span>
+      </div>
+
+      <h1 class="auth-heading">Chào mừng trở lại!</h1>
+      <p class="auth-sub">Đăng nhập để tiếp tục sử dụng hệ thống thư viện.</p>
+
+      <div id="alertBox" style="display:none;margin-bottom:16px;padding:11px 14px;border-radius:8px;font-size:13.5px;font-weight:500;display:flex;align-items:center;gap:8px;"></div>
+
+      <form id="loginForm" autocomplete="on">
+        <div class="form-group">
+          <label class="form-label">Địa chỉ Email</label>
+          <div class="input-icon-wrap">
+            <i class="bi bi-envelope"></i>
+            <input type="email" id="email" class="form-control" placeholder="example@email.com" required autocomplete="email">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <label class="form-label" style="margin:0;">Mật khẩu</label>
+            <a href="forgot-password.html" style="font-size:13px;">Quên mật khẩu?</a>
+          </div>
+          <div class="input-icon-wrap pwd-wrap">
+            <i class="bi bi-lock"></i>
+            <input type="password" id="password" class="form-control" placeholder="Nhập mật khẩu" required autocomplete="current-password">
+            <button type="button" class="pwd-toggle" id="togglePwd">
+              <i class="bi bi-eye" id="eyeIcon"></i>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn-primary-custom w-full" id="loginBtn" style="justify-content:center;height:44px;font-size:15px;">
+          <i class="bi bi-box-arrow-in-right"></i> Đăng nhập
+        </button>
+      </form>
+
+      <p style="text-align:center;margin-top:20px;font-size:14px;color:var(--gray-500);">
+        Chưa có tài khoản? <a href="register.html" style="font-weight:600;">Đăng ký ngay</a>
+      </p>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+  // Redirect if already logged in
+  if (auth.getUser()) window.location.href = 'dashboard.html';
+
+  // Toggle password visibility
+  document.getElementById('togglePwd').addEventListener('click', function () {
+    const pwd  = document.getElementById('password');
+    const icon = document.getElementById('eyeIcon');
+    if (pwd.type === 'password') {
+      pwd.type = 'text';
+      icon.className = 'bi bi-eye-slash';
+    } else {
+      pwd.type = 'password';
+      icon.className = 'bi bi-eye';
+    }
+  });
+
+  function showAlert(msg, type = 'error') {
+    const box = document.getElementById('alertBox');
+    const isErr = type === 'error';
+    box.style.display = 'flex';
+    box.style.background = isErr ? 'var(--danger-light)' : 'var(--success-light)';
+    box.style.color      = isErr ? 'var(--danger)'       : 'var(--success)';
+    box.style.border     = `1px solid ${isErr ? '#fca5a5' : '#6ee7b7'}`;
+    box.innerHTML = `<i class="bi bi-${isErr ? 'x-circle-fill' : 'check-circle-fill'}"></i><span>${msg}</span>`;
+  }
+
+  document.getElementById('loginForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const btn = document.getElementById('loginBtn');
+    btn.innerHTML = '<span class="spinner"></span> Đang xử lý...';
+    btn.disabled = true;
+
+    try {
+      const email    = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      const res = await api.request('/auth/login', 'POST', { email, password });
+      auth.setToken(res.data.token);
+      auth.setUser(res.data.user);
+
+      const user = res.data.user;
+      // Admin → dashboard, User → books
+      window.location.href = user.role === 'admin' ? 'dashboard.html' : 'books.html';
+    } catch (err) {
+      showAlert(err.message || 'Email hoặc mật khẩu không đúng.');
+      btn.innerHTML = '<i class="bi bi-box-arrow-in-right"></i> Đăng nhập';
+      btn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

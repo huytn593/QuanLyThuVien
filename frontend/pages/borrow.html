@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lịch sử Mượn Sách – QLTV</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+  <div class="main-content">
+    <div class="topbar" id="topbar"></div>
+
+    <div class="page-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Lịch sử Mượn Trả 📋</h1>
+          <p class="page-subtitle">Tra cứu tình trạng mượn sách của bạn.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="filter-tab active" onclick="borrowManager.setFilter('all', this)">Tất cả</button>
+          <button class="filter-tab" onclick="borrowManager.setFilter('borrowed', this)">Đang mượn</button>
+          <button class="filter-tab" onclick="borrowManager.setFilter('pending_return', this)">Chờ duyệt</button>
+          <button class="filter-tab" onclick="borrowManager.setFilter('returned', this)">Đã trả</button>
+          <button class="filter-tab" onclick="borrowManager.setFilter('force_returned', this)">Bị thu hồi</button>
+          <button class="filter-tab" onclick="borrowManager.setFilter('pending', this)">Chờ thanh toán</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header-custom">
+          <h6><i class="bi bi-table" style="margin-right:6px;color:var(--primary);"></i>Danh sách mượn trả</h6>
+          <small id="borrowCountLabel" class="text-muted"></small>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="table-custom" id="borrowTable" style="display:none;">
+            <thead>
+              <tr>
+                <th>Tên Sách</th>
+                <th>Ngày Mượn</th>
+                <th>Hạn Trả</th>
+                <th>Trạng Thái</th>
+                <th>Hành Động</th>
+              </tr>
+            </thead>
+            <tbody id="historyContainer"></tbody>
+          </table>
+          <div id="borrowEmptyState" class="empty-state" style="display:none;">
+            <i class="bi bi-journal-x"></i>
+            <h4>Chưa có lịch sử mượn</h4>
+            <p>Bạn hãy ghé <a href="books.html" style="color:var(--primary);">Kho Sách</a> để mượn sách đầu tiên!</p>
+          </div>
+          <div id="borrowLoading" style="padding:40px;text-align:center;">
+            <div class="spinner"></div>
+            <p style="margin-top:12px;color:var(--gray-500);">Đang tải dữ liệu...</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+.filter-tab { padding:6px 14px;border-radius:20px;border:1.5px solid var(--gray-200);background:#fff;font-family:inherit;font-size:13px;font-weight:600;color:var(--gray-600);cursor:pointer;transition:var(--transition); }
+.filter-tab:hover { border-color:var(--primary);color:var(--primary); }
+.filter-tab.active { background:var(--primary);color:#fff;border-color:var(--primary); }
+</style>
+
+<script src="../js/api.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/cart.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const user = auth.getUser();
+  const isAdmin = user && user.role === 'admin';
+  
+  if (isAdmin) {
+    document.querySelector('.page-title').textContent = 'Quản lý Mượn Trả 📋';
+    document.querySelector('.page-subtitle').textContent = 'Kiểm soát toàn bộ sách đang mượn của hệ thống.';
+    document.getElementById('borrowEmptyState').querySelector('p').style.display = 'none';
+    document.getElementById('borrowEmptyState').querySelector('h4').textContent = 'Không có lịch sử mượn trả nào.';
+  }
+
+  renderTopbar(isAdmin ? 'Quản lý Mượn Trả' : 'Lịch sử Mượn', isAdmin ? 'Kiểm soát sách mượn toàn hệ thống' : 'Quản lý sách đang mượn và lịch sử');
+  borrowManager.init(isAdmin);
+});
+
+const statusMap = {
+  borrowed:       { label: 'Đang mượn',       cls: 'badge-warning' },
+  pending_return: { label: 'Chờ duyệt trả',   cls: 'badge-primary' },
+  returned:       { label: 'Đã trả',          cls: 'badge-success' },
+  force_returned: { label: 'Bị thu hồi',      cls: 'badge-danger'  },
+  pending:        { label: 'Chờ thanh toán',  cls: 'badge-info'    },
+  cancelled:      { label: 'Đã hủy',          cls: 'badge-danger'  },
+};
+
+const borrowManager = {
+  allRecords: [],
+  currentFilter: 'all',
+  isAdmin: false,
+
+  init(isAdmin) {
+    this.isAdmin = isAdmin;
+    this.loadHistory();
+    cartManager.init();
+  },
+
+  setFilter(f, btn) {
+    this.currentFilter = f;
+    document.querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active'));
+    btn.classList.add('active');
+    this.renderHistory(this.allRecords);
+  },
+
+  async loadHistory() {
+    try {
+      const res = await api.request('/borrow/history');
+      this.allRecords = res.data || [];
+      this.renderHistory(this.allRecords);
+    } catch (e) {
+      toast.error('Không thể tải lịch sử: ' + e.message);
+    }
+    document.getElementById('borrowLoading').style.display = 'none';
+  },
+
+  renderHistory(records) {
+    let filtered = records;
+    if (this.currentFilter !== 'all') filtered = records.filter(r => r.status === this.currentFilter);
+
+    document.getElementById('borrowCountLabel').textContent = `${filtered.length} giao dịch`;
+
+    if (filtered.length === 0) {
+      document.getElementById('borrowTable').style.display = 'none';
+      document.getElementById('borrowEmptyState').style.display = 'block';
+      return;
+    }
+
+    document.getElementById('borrowTable').style.display = 'table';
+    document.getElementById('borrowEmptyState').style.display = 'none';
+
+    // Update headers based on admin status
+    const thead = document.querySelector('#borrowTable thead tr');
+    if (this.isAdmin) {
+      thead.innerHTML = `<th>Tên Sách</th><th>Người Mượn</th><th>Ngày Mượn</th><th>Hạn Trả</th><th>Trạng Thái</th><th>Hành Động</th>`;
+    }
+
+    const container = document.getElementById('historyContainer');
+    container.innerHTML = filtered.map(record => {
+      const { label, cls } = statusMap[record.status] || { label: record.status, cls: 'badge-gray' };
+      const bookTitle = record.bookId ? (record.bookId.title || 'Sách đã xóa') : 'Sách đã xóa';
+      const bookIdForReturn = record.bookId ? (record.bookId.id || record.bookId._id) : null;
+      const borrowerIdStr = record.user ? (record.user.id || record.user._id) : 'null';
+      
+      const borrowDate = record.borrowDate ? new Date(record.borrowDate).toLocaleDateString('vi-VN') : '–';
+      const returnDate   = record.returnDate ? new Date(record.returnDate).toLocaleDateString('vi-VN') : '–';
+      const dueDate = record.borrowDate
+        ? new Date(new Date(record.borrowDate).getTime() + 14 * 86400000).toLocaleDateString('vi-VN')
+        : '–';
+
+      let userCol = '';
+      if (this.isAdmin) {
+        const userName = record.user ? (record.user.name || record.user.email) : 'Người dùng';
+        const userEmail = record.user ? record.user.email : '';
+        userCol = `<td>
+          <div style="font-weight:600;color:var(--gray-800);font-size:13.5px;">${userName}</div>
+          <div style="font-size:12px;color:var(--gray-500);">${userEmail}</div>
+        </td>`;
+      }
+
+      let actionHtml = '<span class="text-muted text-sm">–</span>';
+      if (!bookIdForReturn) {
+        actionHtml = '<span class="text-muted text-sm" title="Sách không tồn tại">–</span>';
+      } else if (this.isAdmin) {
+        if (record.status === 'pending_return') {
+          actionHtml = `
+            <div style="display:flex;gap:4px;">
+              <button onclick="borrowManager.processReturn(${bookIdForReturn}, ${borrowerIdStr}, 'confirm')" class="btn-success-custom btn-sm" title="Xác nhận"><i class="bi bi-check"></i></button>
+              <button onclick="borrowManager.processReturn(${bookIdForReturn}, ${borrowerIdStr}, 'reject')" class="btn-danger-custom btn-sm" title="Từ chối"><i class="bi bi-x"></i></button>
+            </div>
+          `;
+        } else if (record.status === 'borrowed') {
+          actionHtml = `
+            <button onclick="borrowManager.processReturn(${bookIdForReturn}, ${borrowerIdStr}, 'force')" style="color:var(--danger);border-color:var(--danger);background:var(--danger-light)" class="btn-outline-custom btn-sm" title="Thu hồi sách"><i class="bi bi-exclamation-triangle"></i> Thu hồi</button>
+          `;
+        }
+      } else {
+        if (record.status === 'borrowed') {
+          actionHtml = `
+            <button onclick="borrowManager.processReturn(${bookIdForReturn}, ${borrowerIdStr}, 'request')" class="btn-outline-custom btn-sm">
+              <i class="bi bi-arrow-return-left"></i> Yêu cầu trả
+            </button>
+          `;
+        } else if (record.status === 'pending_return') {
+          actionHtml = `<span class="badge-custom badge-primary"><i class="bi bi-hourglass-split"></i> Đang chờ xác nhận</span>`;
+        }
+      }
+
+      return `
+        <tr>
+          <td>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <div style="width:32px;height:32px;background:var(--primary-light);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;">📖</div>
+              <div style="font-weight:600;color:var(--gray-800);">${bookTitle}</div>
+            </div>
+          </td>
+          ${userCol}
+          <td>${borrowDate}</td>
+          <td>${record.status === 'returned' || record.status === 'force_returned' ? returnDate : dueDate}</td>
+          <td><span class="badge-custom ${cls}">${label}</span></td>
+          <td>${actionHtml}</td>
+        </tr>`;
+    }).join('');
+  },
+
+  async processReturn(bookId, borrowerId, actionStr) {
+    let msg = 'Bạn có chắc muốn thực hiện thao tác này?';
+    if (actionStr === 'request') msg = 'Bạn có muốn gửi yêu cầu trả sách? Vui lòng mang sách đến thư viện để thủ thư xác nhận.';
+    if (actionStr === 'confirm') msg = 'Xác nhận người dùng đã trả sách thành công?';
+    if (actionStr === 'reject') msg = 'Từ chối yêu cầu trả sách này? Trạng thái sẽ quay về Đang mượn.';
+    if (actionStr === 'force') msg = 'Bạn có chắc chắn muốn THU HỒI cưỡng chế cuốn sách này?';
+
+    if (!confirm(msg)) return;
+    try {
+      const payload = { bookId, action: actionStr };
+      if (this.isAdmin && borrowerId) payload.borrowerId = borrowerId;
+      
+      const res = await api.request('/borrow/return', 'POST', payload);
+      toast.success(res.message || 'Thao tác thành công!');
+      this.loadHistory();
+    } catch (e) {
+      toast.error('Thất bại: ' + e.message);
+    }
+  }
+};
+</script>
+</body>
+</html>

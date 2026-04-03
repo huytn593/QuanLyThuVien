@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hồ sơ cá nhân – QLTV</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+  <div class="main-content">
+    <div class="topbar" id="topbar"></div>
+
+    <div class="page-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Hồ sơ cá nhân 👤</h1>
+          <p class="page-subtitle">Xem và quản lý thông tin tài khoản của bạn.</p>
+        </div>
+      </div>
+
+      <div style="max-width:680px;display:flex;flex-direction:column;gap:20px;">
+        <!-- Profile Card -->
+        <div class="card">
+          <div class="card-body" style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;">
+            <div id="avatarCircle" style="width:72px;height:72px;border-radius:50%;background:linear-gradient(135deg,var(--primary),#7c3aed);display:flex;align-items:center;justify-content:center;color:#fff;font-size:30px;font-weight:800;flex-shrink:0;">?</div>
+            <div style="flex:1;">
+              <div style="font-size:20px;font-weight:800;color:var(--gray-900);" id="profileName">Đang tải...</div>
+              <div style="font-size:13px;margin-top:4px;" id="profileBadge"></div>
+              <div style="font-size:13px;color:var(--gray-500);margin-top:2px;" id="profileEmail">–</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Info Detail -->
+        <div class="card">
+          <div class="card-header-custom">
+            <h6><i class="bi bi-info-circle" style="color:var(--primary);margin-right:6px;"></i>Thông tin tài khoản</h6>
+          </div>
+          <div style="padding:0;">
+            <table class="table-custom">
+              <tbody>
+                <tr>
+                  <td style="width:40%;color:var(--gray-500);font-weight:600;font-size:13px;">Họ và tên</td>
+                  <td id="detailName" style="font-weight:600;">–</td>
+                </tr>
+                <tr>
+                  <td style="color:var(--gray-500);font-weight:600;font-size:13px;">Email</td>
+                  <td id="detailEmail">–</td>
+                </tr>
+                <tr>
+                  <td style="color:var(--gray-500);font-weight:600;font-size:13px;">Vai trò</td>
+                  <td id="detailRole">–</td>
+                </tr>
+                <tr>
+                  <td style="color:var(--gray-500);font-weight:600;font-size:13px;">Ngày tham gia</td>
+                  <td id="detailDate">–</td>
+                </tr>
+                <tr>
+                  <td style="color:var(--gray-500);font-weight:600;font-size:13px;">Sách đang mượn</td>
+                  <td id="detailActive">–</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Actions -->
+        <div class="card">
+          <div class="card-header-custom">
+            <h6><i class="bi bi-gear" style="color:var(--gray-500);margin-right:6px;"></i>Tùy chọn tài khoản</h6>
+          </div>
+          <div class="card-body" style="display:flex;gap:10px;flex-wrap:wrap;">
+            <a href="borrow.html" class="btn-outline-custom">
+              <i class="bi bi-clock-history"></i> Lịch sử mượn trả
+            </a>
+            <button onclick="auth.logout()" class="btn-danger-custom">
+              <i class="bi bi-box-arrow-right"></i> Đăng xuất
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/cart.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', async () => {
+  renderTopbar('Hồ sơ cá nhân', 'Thông tin tài khoản của bạn');
+  cartManager.init();
+
+  try {
+    const res  = await api.request('/users/profile');
+    const user = res.data;
+    const letter = (user.name || user.email || 'U')[0].toUpperCase();
+    const roleLabel = user.role === 'admin' ? 'Quản trị viên' : 'Người dùng';
+    const roleClass = user.role === 'admin' ? 'badge-warning' : 'badge-primary';
+
+    document.getElementById('avatarCircle').textContent = letter;
+    document.getElementById('profileName').textContent = user.name || '–';
+    document.getElementById('profileBadge').innerHTML = `<span class="badge-custom ${roleClass}">${roleLabel}</span>`;
+    document.getElementById('profileEmail').textContent = user.email;
+    document.getElementById('detailName').textContent = user.name || '–';
+    document.getElementById('detailEmail').textContent = user.email;
+    document.getElementById('detailRole').innerHTML = `<span class="badge-custom ${roleClass}">${roleLabel}</span>`;
+    document.getElementById('detailDate').textContent = (user.created_at || user.createdAt)
+      ? new Date(user.created_at || user.createdAt).toLocaleDateString('vi-VN', { day: '2-digit', month: 'long', year: 'numeric' })
+      : '–';
+
+    // Active borrows
+    const histRes = await api.request('/borrow/history');
+    const active  = (histRes.data || []).filter(r => r.status === 'borrowed').length;
+    document.getElementById('detailActive').innerHTML = active > 0
+      ? `<span class="badge-custom badge-warning">${active} cuốn đang mượn</span>`
+      : '<span class="text-muted">Không có</span>';
+  } catch (e) {
+    toast.error('Không thể tải hồ sơ: ' + e.message);
+  }
+});
+</script>
+</body>
+</html>

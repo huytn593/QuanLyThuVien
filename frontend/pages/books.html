@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kho Sách – QLTV</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+  <div class="main-content">
+    <div class="topbar" id="topbar"></div>
+
+    <div class="page-content">
+      <!-- Header -->
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Kho Sách 📖</h1>
+          <p class="page-subtitle" id="bookCountLabel">Đang tải danh sách sách...</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <!-- Search -->
+          <div class="search-bar">
+            <i class="bi bi-search"></i>
+            <input type="text" id="searchInput" placeholder="Tìm theo tên, tác giả..." oninput="booksManager.filterBooks()">
+          </div>
+          <!-- Category filter -->
+          <select id="categoryFilter" class="form-control form-select" style="width:160px;height:38px;" onchange="booksManager.filterBooks()">
+            <option value="">Tất cả thể loại</option>
+          </select>
+          <!-- Admin: Add book btn -->
+          <a href="addBook.html" id="addBookBtn" class="btn-primary-custom" style="display:none;">
+            <i class="bi bi-plus-lg"></i> Thêm sách
+          </a>
+        </div>
+      </div>
+
+      <!-- Filter tabs -->
+      <div style="display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap;">
+        <button class="filter-tab active" data-filter="all" onclick="booksManager.setFilter('all', this)">Tất cả</button>
+        <button class="filter-tab" data-filter="free" onclick="booksManager.setFilter('free', this)">Mượn miễn phí</button>
+        <button class="filter-tab" data-filter="paid" onclick="booksManager.setFilter('paid', this)">Sách mới (trả phí)</button>
+        <button class="filter-tab" data-filter="available" onclick="booksManager.setFilter('available', this)">Còn sẵn</button>
+      </div>
+
+      <!-- Books Grid -->
+      <div class="grid-books" id="booksContainer">
+        <div style="grid-column:1/-1;" class="empty-state">
+          <div class="spinner"></div>
+          <p style="margin-top:12px;">Đang tải sách...</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+.filter-tab {
+  padding: 6px 14px;
+  border-radius: 20px;
+  border: 1.5px solid var(--gray-200);
+  background: #fff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gray-600);
+  cursor: pointer;
+  transition: var(--transition);
+}
+.filter-tab:hover { border-color: var(--primary); color: var(--primary); }
+.filter-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+</style>
+
+<script src="../js/api.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/cart.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  renderTopbar('Kho Sách', 'Duyệt và mượn sách từ thư viện');
+  const user = auth.getUser();
+  if (user && user.role === 'admin') {
+    document.getElementById('addBookBtn').style.display = 'flex';
+  }
+  booksManager.loadBooks();
+  cartManager.init();
+});
+
+const booksManager = {
+  allBooks: [],
+  currentFilter: 'all',
+
+  async loadBooks() {
+    try {
+      const res = await api.request('/books');
+      this.allBooks = res.data || [];
+      this.populateCategories();
+      this.filterBooks();
+    } catch (e) {
+      toast.error('Không thể tải danh sách sách: ' + e.message);
+      document.getElementById('booksContainer').innerHTML = `<div style="grid-column:1/-1;" class="empty-state"><i class="bi bi-exclamation-triangle"></i><h4>Lỗi tải sách</h4><p>${e.message}</p></div>`;
+    }
+  },
+
+  populateCategories() {
+    const cats = [...new Set(this.allBooks.map(b => b.category).filter(Boolean))];
+    const sel = document.getElementById('categoryFilter');
+    cats.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c; opt.textContent = c;
+      sel.appendChild(opt);
+    });
+  },
+
+  setFilter(filter, btn) {
+    this.currentFilter = filter;
+    document.querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active'));
+    btn.classList.add('active');
+    this.filterBooks();
+  },
+
+  filterBooks() {
+    const search = document.getElementById('searchInput').value.toLowerCase();
+    const cat    = document.getElementById('categoryFilter').value;
+    let books    = this.allBooks;
+
+    if (this.currentFilter === 'free')      books = books.filter(b => !b.is_new);
+    if (this.currentFilter === 'paid')      books = books.filter(b => b.is_new);
+    if (this.currentFilter === 'available') books = books.filter(b => b.available > 0);
+    if (search) books = books.filter(b => b.title.toLowerCase().includes(search) || (b.author||'').toLowerCase().includes(search));
+    if (cat)    books = books.filter(b => b.category === cat);
+
+    document.getElementById('bookCountLabel').textContent = `${books.length} đầu sách${cat ? ' trong "' + cat + '"' : ''}`;
+    this.renderBooks(books);
+  },
+
+  renderBooks(books) {
+    const container = document.getElementById('booksContainer');
+    const user = auth.getUser();
+    if (!container) return;
+
+    if (books.length === 0) {
+      container.innerHTML = `<div style="grid-column:1/-1;" class="empty-state"><i class="bi bi-journal-x"></i><h4>Không tìm thấy sách</h4><p>Hãy thử tìm kiếm khác hoặc bỏ bộ lọc.</p></div>`;
+      return;
+    }
+
+    const bookEmojis = ['📘', '📗', '📕', '📙', '📒', '📔'];
+    container.innerHTML = books.map((book, idx) => {
+      const bookId = book.id || book._id;
+      const emoji  = bookEmojis[idx % bookEmojis.length];
+      const lowStock = book.available <= 2 && book.available > 0;
+      const outOfStock = book.available <= 0;
+
+      return `
+      <div class="book-card">
+        <div class="book-cover" style="${book.is_new ? 'background:linear-gradient(135deg,#ecfdf5,#d1fae5)' : ''}">
+          ${emoji}
+          ${book.is_new ? '<span class="badge-custom badge-new" style="position:absolute;top:10px;right:10px;">MỚI</span>' : ''}
+        </div>
+        <div class="book-body">
+          <div class="book-title" title="${book.title}">${book.title}</div>
+          <div class="book-author">bởi ${book.author || 'Không rõ'}</div>
+          <div class="book-meta">
+            <span class="badge-custom badge-gray">${book.category || 'Chung'}</span>
+            <span class="book-stock ${lowStock ? 'low' : ''}">
+              ${outOfStock ? '<i class="bi bi-x-circle text-danger"></i> Hết sách' : `<i class="bi bi-check-circle text-success"></i> Còn ${book.available}/${book.quantity}`}
+            </span>
+          </div>
+          <div class="book-footer">
+            ${
+              user && user.role === 'admin'
+              ? `<button disabled class="btn-outline-custom btn-sm" style="flex:1;opacity:.6;cursor:help;justify-content:center;" title="Admin không thể mượn sách"><i class="bi bi-x-circle"></i> Chỉ dành cho User</button>`
+              : outOfStock
+                ? `<button class="btn-outline-custom btn-sm w-full" disabled style="opacity:.5;cursor:not-allowed;justify-content:center;">Hết sách</button>`
+                : `<button onclick="cartManager.add({id:'${bookId}',title:'${book.title.replace(/'/g,"\\'")}',rental_fee:${book.rental_fee||0},is_new:${book.is_new}})" class="${book.is_new ? 'btn-success-custom' : 'btn-primary-custom'} btn-sm" style="flex:1;justify-content:center;">
+                    <i class="bi bi-cart-plus"></i> ${book.is_new ? Number(book.rental_fee).toLocaleString('vi-VN') + 'đ' : 'Mượn miễn phí'}
+                  </button>`
+            }
+            ${user && user.role === 'admin'
+              ? `<button onclick="booksManager.deleteBook('${bookId}')" class="btn-danger-custom btn-sm" title="Xóa sách" style="padding:6px 10px;margin-left:8px;">
+                  <i class="bi bi-trash"></i>
+                </button>`
+              : ''
+            }
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+  },
+
+  async deleteBook(id) {
+    if (!confirm('Bạn có chắc muốn xóa sách này không?')) return;
+    try {
+      await api.request(`/books/${id}`, 'DELETE');
+      toast.success('Đã xóa sách thành công!');
+      this.loadBooks();
+    } catch (e) {
+      toast.error('Xóa sách thất bại: ' + e.message);
+    }
+  },
+
+  async createBook(data) {
+    try {
+      await api.request('/books', 'POST', data);
+      toast.success('Thêm sách thành công!');
+      setTimeout(() => window.location.href = 'books.html', 1000);
+    } catch (e) {
+      toast.error('Thêm sách thất bại: ' + e.message);
+    }
+  }
+};
+</script>
+</body>
+</html>
