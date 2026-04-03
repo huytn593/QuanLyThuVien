@@ -96,4 +96,4 @@ Error connecting to MySQL: ConnectionRefusedError [SequelizeConnectionRefusedErr
 
 ---
 
-*Chúc các bạn phát triển dự án thành công! Mọi đóng góp xin vui lòng gửi Pull Request hoặc mở Issues trên kho lưu trữ này.*
+
